@@ -1,6 +1,7 @@
 package com.example.noback;
 
 import android.os.IBinder;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
@@ -19,6 +20,9 @@ public class Hook implements IXposedHookLoadPackage {
 
         // 0. ColorOS "quick back": свайп назад во время открытия приложения сворачивал его
         blockQuickBack(cl);
+
+        // 3. Приложение само закрывается или сворачивается в ответ на "назад"
+        blockSelfExit(cl);
 
         // 1. Приложение просит систему "выйти по назад" с главного экрана
         try {
@@ -54,6 +58,7 @@ public class Hook implements IXposedHookLoadPackage {
                     "startBackNavigation", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
+                    lastBack = SystemClock.uptimeMillis();
                     try {
                         Object wm = XposedHelpers.getObjectField(param.thisObject, "mWindowManagerService");
                         synchronized (XposedHelpers.getObjectField(wm, "mGlobalLock")) {
@@ -70,6 +75,41 @@ public class Hook implements IXposedHookLoadPackage {
             XposedBridge.log("NoBackExit: startBackNavigation hooks = " + n);
         } catch (Throwable t) {
             XposedBridge.log(t);
+        }
+    }
+
+    // Когда в последний раз начинался жест "назад"
+    private static volatile long lastBack;
+
+    private static void blockSelfExit(ClassLoader cl) {
+        for (String method : new String[]{"finishActivity", "finishActivityAffinity", "moveActivityTaskToBack"}) {
+            try {
+                Class<?> record = XposedHelpers.findClass("com.android.server.wm.ActivityRecord", cl);
+                int n = XposedBridge.hookAllMethods(
+                        XposedHelpers.findClass("com.android.server.wm.ActivityClientController", cl),
+                        method, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (SystemClock.uptimeMillis() - lastBack > 1500) return;
+                        try {
+                            synchronized (XposedHelpers.getObjectField(param.thisObject, "mGlobalLock")) {
+                                Object r = find(record, (IBinder) param.args[0]);
+                                if (!shouldStay(r)) return;
+                                // только если в задаче не осталось других экранов
+                                Object task = XposedHelpers.callMethod(r, "getTask");
+                                if (XposedHelpers.callMethod(task, "getTopNonFinishingActivity") != r) return;
+                            }
+                            XposedBridge.log("NoBackExit: blocked " + method);
+                            param.setResult(false);
+                        } catch (Throwable t) {
+                            XposedBridge.log(t);
+                        }
+                    }
+                }).size();
+                XposedBridge.log("NoBackExit: " + method + " hooks = " + n);
+            } catch (Throwable t) {
+                XposedBridge.log(t);
+            }
         }
     }
 
