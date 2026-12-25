@@ -24,8 +24,13 @@ public class Hook implements IXposedHookLoadPackage {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     try {
-                        Object r = XposedHelpers.callStaticMethod(record, "forToken", (IBinder) param.args[0]);
-                        if (shouldStay(r)) param.setResult(null);
+                        IBinder token = (IBinder) param.args[0];
+                        Object r = find(record, token);
+                        boolean stay = r != null ? shouldStay(r)
+                                // запасной вариант: только проверка "это главный экран"
+                                : (Integer) XposedHelpers.callMethod(
+                                        param.thisObject, "getTaskForActivity", token, true) != -1;
+                        if (stay) param.setResult(null);
                     } catch (Throwable t) {
                         XposedBridge.log(t);
                     }
@@ -60,6 +65,18 @@ public class Hook implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             XposedBridge.log(t);
         }
+    }
+
+    // Имя метода поиска отличается в разных версиях Android
+    private static Object find(Class<?> record, IBinder token) {
+        for (String name : new String[]{"forTokenLocked", "forToken", "isInRootTaskLocked"}) {
+            try {
+                return XposedHelpers.callStaticMethod(record, name, token);
+            } catch (NoSuchMethodError ignored) {
+            }
+        }
+        XposedBridge.log("NoBackExit: ActivityRecord lookup not found");
+        return null;
     }
 
     // Главный экран приложения, открытого самим пользователем
