@@ -12,7 +12,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class Hook implements IXposedHookLoadPackage {
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
-        if (!"android".equals(lpparam.packageName)) return;
+        if (!"android".equals(lpparam.packageName) && !"system".equals(lpparam.packageName)) return;
         ClassLoader cl = lpparam.classLoader;
 
         // 1. Приложение просит систему "выйти по назад" с главного экрана
