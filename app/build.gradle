@@ -2,6 +2,6 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.example.noback'
     compileSdk 34
-    defaultConfig { applicationId 'com.example.noback'; minSdk 33; targetSdk 34; versionCode 3; versionName '2.1' }
+    defaultConfig { applicationId 'com.example.noback'; minSdk 33; targetSdk 34; versionCode 4; versionName '2.2' }
 }
 dependencies { compileOnly 'de.robv.android.xposed:api:82' }

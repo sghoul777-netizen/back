@@ -14,6 +14,7 @@ public class Hook implements IXposedHookLoadPackage {
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
         if (!"android".equals(lpparam.packageName) && !"system".equals(lpparam.packageName)) return;
         ClassLoader cl = lpparam.classLoader;
+        XposedBridge.log("NoBackExit: loaded into system, sdk=" + android.os.Build.VERSION.SDK_INT);
 
         // 1. Приложение просит систему "выйти по назад" с главного экрана
         try {
@@ -30,6 +31,7 @@ public class Hook implements IXposedHookLoadPackage {
                                 // запасной вариант: только проверка "это главный экран"
                                 : (Integer) XposedHelpers.callMethod(
                                         param.thisObject, "getTaskForActivity", token, true) != -1;
+                        XposedBridge.log("NoBackExit: onBackPressed " + r + " stay=" + stay);
                         if (stay) param.setResult(null);
                     } catch (Throwable t) {
                         XposedBridge.log(t);
@@ -54,7 +56,9 @@ public class Hook implements IXposedHookLoadPackage {
                         synchronized (XposedHelpers.getObjectField(wm, "mGlobalLock")) {
                             Object root = XposedHelpers.getObjectField(wm, "mRoot");
                             Object r = XposedHelpers.callMethod(root, "getTopResumedActivity");
-                            if (shouldStay(r)) param.setResult(null);
+                            boolean stay = shouldStay(r);
+                            XposedBridge.log("NoBackExit: startBackNavigation " + r + " stay=" + stay);
+                            if (stay) param.setResult(null);
                         }
                     } catch (Throwable t) {
                         XposedBridge.log(t);
