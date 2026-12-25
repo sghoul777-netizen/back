@@ -11,6 +11,6 @@ set(S ${rnnoise_SOURCE_DIR}/src)
 add_library(voicefocus SHARED jni.cpp
   ${S}/denoise.c ${S}/rnn.c ${S}/pitch.c ${S}/kiss_fft.c ${S}/celt_lpc.c ${S}/nnet.c
   ${S}/nnet_default.c ${S}/parse_lpcnet_weights.c ${S}/rnnoise_data.c ${S}/rnnoise_tables.c)
-target_include_directories(voicefocus PRIVATE ${rnnoise_SOURCE_DIR}/include ${S})
+target_include_directories(voicefocus PRIVATE ${rnnoise_SOURCE_DIR}/include ${S} ${CMAKE_CURRENT_SOURCE_DIR}/compat)
 target_compile_options(voicefocus PRIVATE -O3)
 target_link_options(voicefocus PRIVATE -Wl,-z,max-page-size=16384)
