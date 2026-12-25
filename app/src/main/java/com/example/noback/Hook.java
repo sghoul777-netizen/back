@@ -35,7 +35,6 @@ public class Hook implements IXposedHookLoadPackage {
                                 // запасной вариант: только проверка "это главный экран"
                                 : (Integer) XposedHelpers.callMethod(
                                         param.thisObject, "getTaskForActivity", token, true) != -1;
-                        XposedBridge.log("NoBackExit: onBackPressed " + r + " stay=" + stay);
                         if (stay) param.setResult(null);
                     } catch (Throwable t) {
                         XposedBridge.log(t);
@@ -61,7 +60,6 @@ public class Hook implements IXposedHookLoadPackage {
                             Object root = XposedHelpers.getObjectField(wm, "mRoot");
                             Object r = XposedHelpers.callMethod(root, "getTopResumedActivity");
                             boolean stay = shouldStay(r);
-                            XposedBridge.log("NoBackExit: startBackNavigation " + r + " stay=" + stay);
                             if (stay) param.setResult(null);
                         }
                     } catch (Throwable t) {
