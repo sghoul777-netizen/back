@@ -2,5 +2,5 @@ pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal()
 dependencyResolutionManagement {
     repositories { google(); mavenCentral(); maven { url 'https://api.xposed.info/' } }
 }
-rootProject.name = 'NoBackExit'
+rootProject.name = 'VoiceFocus'
 include ':app'

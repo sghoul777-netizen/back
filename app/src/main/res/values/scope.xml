@@ -1,0 +1,10 @@
+<resources>
+    <string-array name="scope">
+        <item>org.telegram.messenger</item>
+        <item>org.telegram.messenger.web</item>
+        <item>com.whatsapp</item>
+        <item>com.discord</item>
+        <item>com.vkontakte.android</item>
+        <item>us.zoom.videomeetings</item>
+    </string-array>
+</resources>

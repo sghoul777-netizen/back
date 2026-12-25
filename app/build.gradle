@@ -1,7 +1,17 @@
 plugins { id 'com.android.application' }
 android {
-    namespace 'com.example.noback'
-    compileSdk 34
-    defaultConfig { applicationId 'com.example.noback'; minSdk 33; targetSdk 34; versionCode 8; versionName '2.6' }
+    namespace 'dev.voicefocus'
+    compileSdk 35
+    ndkVersion '27.2.12479018'
+    defaultConfig {
+        applicationId 'dev.voicefocus'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '0.1'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+    externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt' } }
+    packaging { jniLibs { useLegacyPackaging false } }
 }
 dependencies { compileOnly 'de.robv.android.xposed:api:82' }
