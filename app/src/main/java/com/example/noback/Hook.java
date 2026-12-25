@@ -1,12 +1,6 @@
 package com.example.noback;
 
-import android.app.Activity;
-import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
-import android.net.Uri;
-import android.os.Bundle;
-import android.window.OnBackInvokedDispatcher;
+import android.os.IBinder;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
@@ -14,56 +8,66 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
+/** Работает только в system_server: приложения не трогаются. */
 public class Hook implements IXposedHookLoadPackage {
-    // true: это главный экран приложения, открытого самим пользователем
-    private static boolean shouldStay(Activity a) {
-        return a.isTaskRoot() && !openedFromOtherApp(a);
-    }
-
-    private static boolean openedFromOtherApp(Activity a) {
-        Uri ref = a.getReferrer();
-        if (ref == null || !"android-app".equals(ref.getScheme())) return false;
-        String from = ref.getHost();
-        if (from == null || from.equals(a.getPackageName())
-                || from.equals("com.android.systemui")
-                || from.equals("com.android.launcher")) return false;
-        // Сторонний лаунчер тоже не считается "другим приложением"
-        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-        ResolveInfo info = a.getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
-        return info == null || !from.equals(info.activityInfo.packageName);
-    }
-
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
-        if ("android".equals(lpparam.packageName)) return;
+        if (!"android".equals(lpparam.packageName)) return;
+        ClassLoader cl = lpparam.classLoader;
 
-        // Старый способ обработки "назад"
-        XposedHelpers.findAndHookMethod(Activity.class, "onBackPressed", new XC_MethodHook() {
-            @Override
-            protected void beforeHookedMethod(MethodHookParam param) {
-                Activity a = (Activity) param.thisObject;
-                if (shouldStay(a) && a.getFragmentManager().getBackStackEntryCount() == 0) {
-                    param.setResult(null); // ничего не делаем, остаёмся в приложении
+        // 1. Приложение просит систему "выйти по назад" с главного экрана
+        try {
+            Class<?> record = XposedHelpers.findClass("com.android.server.wm.ActivityRecord", cl);
+            int n = XposedBridge.hookAllMethods(
+                    XposedHelpers.findClass("com.android.server.wm.ActivityClientController", cl),
+                    "onBackPressed", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    try {
+                        Object r = XposedHelpers.callStaticMethod(record, "forToken", (IBinder) param.args[0]);
+                        if (shouldStay(r)) param.setResult(null);
+                    } catch (Throwable t) {
+                        XposedBridge.log(t);
+                    }
                 }
-            }
-        });
+            }).size();
+            XposedBridge.log("NoBackExit: onBackPressed hooks = " + n);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
 
-        // Новый способ (predictive back, Android 13+).
-        // Регистрируемся раньше приложения, поэтому его обработчики важнее нашего.
-        XposedHelpers.findAndHookMethod(Activity.class, "onCreate", Bundle.class, new XC_MethodHook() {
-            @Override
-            protected void beforeHookedMethod(MethodHookParam param) {
-                Activity a = (Activity) param.thisObject;
-                try {
-                    a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                            () -> {
-                                if (!shouldStay(a)) a.finishAfterTransition();
-                            });
-                } catch (Throwable t) {
-                    XposedBridge.log(t);
+        // 2. Predictive back: не даём системе самой свернуть приложение.
+        // При null система отправляет приложению обычное "назад".
+        try {
+            int n = XposedBridge.hookAllMethods(
+                    XposedHelpers.findClass("com.android.server.wm.BackNavigationController", cl),
+                    "startBackNavigation", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    try {
+                        Object wm = XposedHelpers.getObjectField(param.thisObject, "mWindowManagerService");
+                        synchronized (XposedHelpers.getObjectField(wm, "mGlobalLock")) {
+                            Object root = XposedHelpers.getObjectField(wm, "mRoot");
+                            Object r = XposedHelpers.callMethod(root, "getTopResumedActivity");
+                            if (shouldStay(r)) param.setResult(null);
+                        }
+                    } catch (Throwable t) {
+                        XposedBridge.log(t);
+                    }
                 }
-            }
-        });
+            }).size();
+            XposedBridge.log("NoBackExit: startBackNavigation hooks = " + n);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+
+    // Главный экран приложения, открытого самим пользователем
+    private static boolean shouldStay(Object r) {
+        if (r == null || !(Boolean) XposedHelpers.callMethod(r, "isRootOfTask")) return false;
+        String from = (String) XposedHelpers.getObjectField(r, "launchedFromPackage");
+        String self = (String) XposedHelpers.getObjectField(r, "packageName");
+        return from == null || from.equals(self) || from.equals("android")
+                || from.equals("com.android.systemui") || from.contains("launcher");
     }
 }
