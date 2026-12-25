@@ -1,11 +1,7 @@
 package com.example.noback;
 
-import android.os.Binder;
 import android.os.IBinder;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
-
-import java.util.Arrays;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
@@ -21,12 +17,8 @@ public class Hook implements IXposedHookLoadPackage {
         ClassLoader cl = lpparam.classLoader;
         XposedBridge.log("NoBackExit: loaded into system, sdk=" + android.os.Build.VERSION.SDK_INT);
 
-        trace(cl, "com.android.server.wm.ActivityClientController",
-                "moveActivityTaskToBack", "finishActivity", "finishActivityAffinity");
-        trace(cl, "com.android.server.wm.Task", "moveTaskToBack");
-        trace(cl, "com.android.server.wm.ActivityStartController", "startHomeActivity");
-        trace(cl, "com.android.server.wm.WindowOrganizerController", "startTransition", "applyTransaction");
-        trace(cl, "com.android.server.input.InputManagerService", "injectInputEventToTarget");
+        // 0. ColorOS "quick back": свайп назад во время открытия приложения сворачивал его
+        blockQuickBack(cl);
 
         // 1. Приложение просит систему "выйти по назад" с главного экрана
         try {
@@ -83,30 +75,27 @@ public class Hook implements IXposedHookLoadPackage {
         }
     }
 
-    // Временная диагностика: каким путём приложение уходит назад
-    private static void trace(ClassLoader cl, String cls, String... methods) {
+    private static void blockQuickBack(ClassLoader cl) {
+        String[] methods = {"interceptKeyEventToLauncherIfNeed", "interceptKeyEventToLauncherLocked",
+                "needStartLauncherByQuickBack", "startLauncherByQuickBack"};
         for (String method : methods) {
             try {
-                int n = XposedBridge.hookAllMethods(XposedHelpers.findClass(cls, cl), method, new XC_MethodHook() {
+                int n = XposedBridge.hookAllMethods(
+                        XposedHelpers.findClass("com.android.server.wm.QuickBackInputPolicy", cl),
+                        method, new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
+                        // кнопку "домой" и другие не трогаем
                         for (Object arg : param.args) {
-                            // из нажатий интересует только "назад"
-                            if (arg instanceof KeyEvent && ((KeyEvent) arg).getKeyCode() != KeyEvent.KEYCODE_BACK) return;
-                            if (arg instanceof MotionEvent) return;
+                            if (arg instanceof KeyEvent
+                                    && ((KeyEvent) arg).getKeyCode() != KeyEvent.KEYCODE_BACK) return;
                         }
-                        StringBuilder out = new StringBuilder("NoBackExit: TRACE " + method
-                                + " uid=" + Binder.getCallingUid() + " args=" + Arrays.toString(param.args));
-                        StackTraceElement[] st = new Throwable().getStackTrace();
-                        for (int i = 1; i < st.length && i < 12; i++) {
-                            out.append("\nNoBackExit:    at ").append(st[i]);
-                        }
-                        XposedBridge.log(out.toString());
+                        param.setResult(false);
                     }
                 }).size();
-                XposedBridge.log("NoBackExit: trace " + method + " = " + n);
+                XposedBridge.log("NoBackExit: " + method + " hooks = " + n);
             } catch (Throwable t) {
-                XposedBridge.log("NoBackExit: trace " + method + " failed: " + t);
+                XposedBridge.log(t);
             }
         }
     }
