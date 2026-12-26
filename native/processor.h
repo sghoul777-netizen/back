@@ -34,7 +34,8 @@ class Processor {
     DenoiseState* rnn = nullptr;
     int engine = -1, hang = 0;
     float gain = 1;
-    std::deque<float> dry;
+    std::deque<float> dry, gains;  // gains: what each frame still inside the model was boosted by
+    float level = 0;
     Resampler up, down;
     std::vector<float> in48;
     std::deque<float> out;
@@ -48,6 +49,9 @@ class Processor {
         hang = 0;
         gain = 1;
         dry.assign(RNN_DELAY, 0.f);
+        level = 0;
+        // model delay in frames: DeepFilterNet3 3, low latency 1, RNNoise 2
+        gains.assign(engine == 0 ? 3 : engine == 1 ? 1 : 2, 1.f);
         up = Resampler(rate, 48000);
         down = Resampler(48000, rate);
         in48.clear();
@@ -69,22 +73,43 @@ class Processor {
         }
     }
 
-    void frame(const float* x, int mode) {
-        float y[FRAME], in[FRAME];
+    // The HAL hands us the mics before the vendor gain, so speech is very quiet and the
+    // networks take it for silence. Boost it going in and undo the same boost coming out.
+    float boost(const float* x) {
+        float peak = 0, sum = 0;
+        for (int i = 0; i < FRAME; i++) {
+            peak = std::max(peak, std::fabs(x[i]));
+            sum += x[i] * x[i];
+        }
+        level = std::max(std::sqrt(sum / FRAME), level * 0.997f);
+        float g = std::max(1.f, std::min(300.f, 3300.f / std::max(level, 1.f)));
+        if (!levelFix) g = 1;
+        if (peak * g > 30000.f) g = 30000.f / peak;
+        return g;
+    }
+
+    void frame(const float* raw, int mode) {
+        float y[FRAME], in[FRAME], x[FRAME];
+        const float g = boost(raw);
+        for (int i = 0; i < FRAME; i++) x[i] = raw[i] * g;
+        gains.push_back(g);
+        const float undo = gains.front();
+        gains.pop_front();
         if (engine != 2 && !st) st = vfdf_new(engine);
         bool done = false;
         if (engine == 2) {
             rnnoise(x, y, mode);
         } else if (st) {
             if (mode != applied) {  // standard keeps some ambience, voice-only removes all it can
-                vfdf_set(st, mode == 1 ? 18.f : 100.f, mode == 1 ? 0.f : 0.02f);
+                vfdf_set(st, mode == 1 ? 18.f : 40.f, 0.f);
                 applied = mode;
             }
             for (int i = 0; i < FRAME; i++) in[i] = x[i] / 32768.f;
             done = vfdf_process(st, in, y) != 0;
         }
         if (engine != 2)
-            for (int i = 0; i < FRAME; i++) y[i] = done ? y[i] * 32768.f : x[i];
+            for (int i = 0; i < FRAME; i++) y[i] = done ? y[i] * 32768.f : raw[i] * undo;
+        for (int i = 0; i < FRAME; i++) y[i] /= undo;
         if (rate == 48000) out.insert(out.end(), y, y + FRAME);
         else {
             std::vector<float> r;
@@ -95,6 +120,7 @@ class Processor {
 
 public:
     static inline int (*engineSource)() = nullptr;
+    static inline bool levelFix = true;  // off only in the test, to show what it fixes
     Processor(int r, int c) : rate(r), channels(c < 1 ? 1 : c), up(r, 48000), down(48000, r) { reset(); }
     ~Processor() {
         vfdf_free(st);
@@ -114,8 +140,10 @@ public:
     void process(float* pcm, int samples, int mode) {
         if (mode == 0) { dirty = true; return; }
         int wanted = engineSource ? engineSource() : 0;
-        if (dirty || wanted != engine) reset();
-        engine = wanted;
+        if (dirty || wanted != engine) {
+            engine = wanted;
+            reset();
+        }
         int frames = samples / channels;
         std::vector<float> mono(frames);
         for (int i = 0; i < frames; i++) {

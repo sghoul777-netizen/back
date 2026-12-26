@@ -27,6 +27,7 @@ inline size_t lastSkipped = 0;
 inline int places = 0;
 inline long reads = 0, processed = 0;
 inline double spentMs = 0;
+inline float peaks[2] = {0, 0};  // input peak per mic channel, int16 scale
 
 inline ssize_t hooked(void* handle, PalBuffer* b) {
     ssize_t got = original(handle, b);
@@ -67,6 +68,7 @@ inline ssize_t hooked(void* handle, PalBuffer* b) {
             auto* p = reinterpret_cast<int32_t*>(b->buffer) + c;
             for (int i = 0; i < frames; i++)  // low 24 bits, sign taken from bit 23
                 mono[i] = float(int32_t(uint32_t(p[i * channels]) << 8) >> 8) / 256.f;
+            for (float v : mono) peaks[c & 1] = std::max(peaks[c & 1], std::fabs(v));
             s.dsp[c]->process(mono.data(), frames, mode);
             if (mode != 0)
                 for (int i = 0; i < frames; i++) p[i * channels] = int32_t(mono[i] * 256.f);
@@ -95,12 +97,16 @@ inline void start(const void* effect, Config c) {
     active[effect] = c;
     reads = processed = 0;
     spentMs = 0;
+    peaks[0] = peaks[1] = 0;
     lastSkipped = 0;
     LOGI("capture: hooked pal_stream_read in %d place(s)", places);
 }
 inline void stop(const void* effect) {
     std::lock_guard<std::mutex> lock(mutex);
     if (active.erase(effect)) LOGI("capture: session end, %ld reads, %ld processed, %.1f ms per block", reads, processed, processed ? spentMs / processed : 0.0);
+    if (processed)
+        LOGI("capture: input peak mic1 %.0f dBFS, mic2 %.0f dBFS", 20 * std::log10(peaks[0] / 32768 + 1e-9),
+             20 * std::log10(peaks[1] / 32768 + 1e-9));
     if (active.empty()) streams.clear();
 }
 

@@ -21,6 +21,8 @@ jobs:
           mkdir -p native/df/models rn
           curl -fsSL -o native/df/models/DeepFilterNet3_ll_onnx.tar.gz \
             https://raw.githubusercontent.com/Rikorose/DeepFilterNet/7b14b895fe7fc42cab72b4a4c1e49c982bd6404b/models/DeepFilterNet3_ll_onnx.tar.gz
+          curl -fsSL -o voice.wav \
+            https://raw.githubusercontent.com/Rikorose/DeepFilterNet/7b14b895fe7fc42cab72b4a4c1e49c982bd6404b/assets/clean_freesound_33711.wav
           curl -fsSL https://github.com/xiph/rnnoise/releases/download/v0.2/rnnoise-0.2.tar.gz | tar xz -C rn
           cargo build --release --manifest-path native/df/Cargo.toml
           S=rn/rnnoise-0.2/src
