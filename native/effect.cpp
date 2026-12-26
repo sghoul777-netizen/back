@@ -37,7 +37,7 @@ AudioUuid uuid(int32_t low, uint8_t last) {
 const AudioUuid kType = uuid(0x7f2a1c10, 0x01);
 const AudioUuid kImpl = uuid(0x7f2a1c10, 0x02);
 
-Descriptor descriptor() {
+Descriptor makeDescriptor() {
     Descriptor d;
     d.common.id.type = kType;
     d.common.id.uuid = kImpl;
@@ -169,7 +169,7 @@ public:
         return ScopedAStatus::ok();
     }
     ScopedAStatus getDescriptor(Descriptor* d) override {
-        *d = descriptor();
+        *d = makeDescriptor();
         return ScopedAStatus::ok();
     }
     ScopedAStatus command(CommandId id) override {
@@ -221,7 +221,7 @@ EXPORT binder_exception_t createEffect(const AudioUuid* impl, std::shared_ptr<IE
 }
 EXPORT binder_exception_t queryEffect(const AudioUuid* impl, Descriptor* out) {
     if (!impl || *impl != kImpl || !out) return EX_ILLEGAL_ARGUMENT;
-    *out = descriptor();
+    *out = makeDescriptor();
     return EX_NONE;
 }
 EXPORT binder_exception_t destroyEffect(const std::shared_ptr<IEffect>& effect) {
