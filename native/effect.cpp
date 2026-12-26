@@ -125,7 +125,7 @@ class VoiceFocus : public BnEffect {
                 dsp->process(pcm.data(), int(n), mode);
                 for (size_t i = 0; i < n; i++) buf[i] = pcm[i] / 32768.f;
             } else {
-                dsp->process(nullptr, 0, 0);  // reset state on the next enable
+                dsp->process(static_cast<int16_t*>(nullptr), 0, 0);  // reset state on the next enable
             }
             outQ->write(buf.data(), n);
             const int32_t status[3] = {0, int32_t(n), int32_t(n)};
