@@ -24,6 +24,6 @@ for p in $PKGS; do d=$(dir_of "$p"); INC+=("-I$d"); done
 for p in $PKGS; do
   d=$(dir_of "$p")
   (cd "$d" && "$AIDL" --lang=ndk --structured --stability=vintf --min_sdk_version=34 \
-    --version="${p#*:}" --hash="$(cat .hash)" -I. "${INC[@]}" -h "$OUT/include" -o "$OUT/src" \
-    $(find . -name '*.aidl'))
+    --version="${p#*:}" --hash="$(cat .hash)" "${INC[@]}" -h "$OUT/include" -o "$OUT/src" \
+    $(find "$d" -name '*.aidl'))
 done
