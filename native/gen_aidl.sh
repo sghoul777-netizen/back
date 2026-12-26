@@ -11,7 +11,8 @@ for r in android-17.0.0_r1 android17-release android16-qpr2-release android16-re
 done
 echo "system/hardware/interfaces ref: $REF"
 fetch $U "$REF" "$W/shi" media
-AIDL=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aidl
+AIDL="$ANDROID_HOME/build-tools/35.0.0/aidl"
+[ -x "$AIDL" ] || { yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" >/dev/null || true; }
 PKGS="android.hardware.audio.effect:4 android.hardware.audio.common:5 android.hardware.common:2
  android.hardware.common.fmq:1 android.media.audio.common.types:5 android.media.audio.eraser.types:2"
 dir_of() {
