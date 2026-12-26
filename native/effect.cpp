@@ -13,6 +13,7 @@
 #include "processor.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "VoiceFocus", __VA_ARGS__)
+#include "capture.h"
 
 using namespace ::aidl::android::hardware::audio::effect;
 using ::aidl::android::media::audio::common::AudioChannelLayout;
@@ -137,6 +138,7 @@ class VoiceFocus : public BnEffect {
         quit = true;
         if (statusQ) statusQ->wake(kDataNotEmpty);
         if (worker.joinable()) worker.join();
+        capture::stop(this);
         std::lock_guard<std::mutex> lock(mutex);
         statusQ.reset();
         inQ.reset();
@@ -155,6 +157,8 @@ public:
         statusQ = std::make_unique<Queue>(1, 12, true);
         if (!statusQ->valid() || !configure(c)) return fail(EX_ILLEGAL_ARGUMENT);
         describe(r);
+        capture::modeSource = currentMode;
+        capture::install();
         state = State::IDLE;
         quit = false;
         worker = std::thread(&VoiceFocus::loop, this);
@@ -177,9 +181,16 @@ public:
     ScopedAStatus command(CommandId id) override {
         std::lock_guard<std::mutex> lock(mutex);
         if (state == State::INIT) return fail(EX_ILLEGAL_STATE);
-        if (id == CommandId::START) state = State::PROCESSING;
-        else if (id == CommandId::STOP || id == CommandId::RESET) state = State::IDLE;
-        else return fail(EX_ILLEGAL_ARGUMENT);
+        if (id == CommandId::START) {
+            state = State::PROCESSING;
+            capture::start(this, {common.input.base.sampleRate, channels, size_t(common.input.frameCount)});
+            LOGI("effect started");
+        } else if (id == CommandId::STOP || id == CommandId::RESET) {
+            state = State::IDLE;
+            capture::stop(this);
+        } else {
+            return fail(EX_ILLEGAL_ARGUMENT);
+        }
         tick = 0;
         return ScopedAStatus::ok();
     }

@@ -17,5 +17,5 @@ target_include_directories(voicefocus PRIVATE
   ${rnnoise_SOURCE_DIR}/include ${S})
 target_compile_options(voicefocus PRIVATE -O3)
 target_compile_definitions(voicefocus PRIVATE BINDER_STABILITY_SUPPORT)
-target_link_options(voicefocus PRIVATE -Wl,-z,max-page-size=16384)
+target_link_options(voicefocus PRIVATE -Wl,-z,max-page-size=16384 -Wl,-z,nodelete)
 target_link_libraries(voicefocus binder_ndk log dl)
