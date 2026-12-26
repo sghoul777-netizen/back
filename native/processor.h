@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <vector>
+#include "rnnoise.h"
 #include "vfdf.h"
 
 struct Resampler {
@@ -25,10 +26,15 @@ struct Resampler {
 };
 
 class Processor {
-    static constexpr int FRAME = 480;  // 10 ms at 48 kHz
+    static constexpr int FRAME = 480;       // 10 ms at 48 kHz
+    static constexpr int RNN_DELAY = 960;   // measured delay of rnnoise 0.2
     int rate, channels, applied = -1;
     bool dirty = false;
     void* st = nullptr;  // DeepFilterNet state, null while the model is loading
+    DenoiseState* rnn = nullptr;
+    int engine = -1, hang = 0;
+    float gain = 1;
+    std::deque<float> dry;
     Resampler up, down;
     std::vector<float> in48;
     std::deque<float> out;
@@ -36,7 +42,12 @@ class Processor {
     void reset() {
         vfdf_free(st);  // a fresh clone on the next frame carries no old audio
         st = nullptr;
+        if (rnn) rnnoise_destroy(rnn);
+        rnn = nullptr;
         applied = -1;
+        hang = 0;
+        gain = 1;
+        dry.assign(RNN_DELAY, 0.f);
         up = Resampler(rate, 48000);
         down = Resampler(48000, rate);
         in48.clear();
@@ -44,11 +55,27 @@ class Processor {
         dirty = false;
     }
 
+    void rnnoise(const float* x, float* y, int mode) {
+        if (!rnn) rnn = rnnoise_create(nullptr);
+        float vad = rnnoise_process_frame(rnn, y, x);
+        if (vad > 0.6f) hang = 30; else if (hang > 0) hang--;
+        float target = (mode == 2 && hang == 0) ? 0.05f : 1.f;
+        for (int i = 0; i < FRAME; i++) {
+            dry.push_back(x[i]);
+            float d = dry.front();
+            dry.pop_front();
+            gain += (target - gain) * (target > gain ? 0.01f : 0.001f);
+            y[i] = mode == 1 ? 0.75f * y[i] + 0.25f * d : y[i] * gain;
+        }
+    }
+
     void frame(const float* x, int mode) {
         float y[FRAME], in[FRAME];
-        if (!st) st = vfdf_new();
+        if (engine != 2 && !st) st = vfdf_new(engine);
         bool done = false;
-        if (st) {
+        if (engine == 2) {
+            rnnoise(x, y, mode);
+        } else if (st) {
             if (mode != applied) {  // standard keeps some ambience, voice-only removes all it can
                 vfdf_set(st, mode == 1 ? 18.f : 100.f, mode == 1 ? 0.f : 0.02f);
                 applied = mode;
@@ -56,7 +83,8 @@ class Processor {
             for (int i = 0; i < FRAME; i++) in[i] = x[i] / 32768.f;
             done = vfdf_process(st, in, y) != 0;
         }
-        for (int i = 0; i < FRAME; i++) y[i] = done ? y[i] * 32768.f : x[i];
+        if (engine != 2)
+            for (int i = 0; i < FRAME; i++) y[i] = done ? y[i] * 32768.f : x[i];
         if (rate == 48000) out.insert(out.end(), y, y + FRAME);
         else {
             std::vector<float> r;
@@ -66,8 +94,12 @@ class Processor {
     }
 
 public:
+    static inline int (*engineSource)() = nullptr;
     Processor(int r, int c) : rate(r), channels(c < 1 ? 1 : c), up(r, 48000), down(48000, r) { reset(); }
-    ~Processor() { vfdf_free(st); }
+    ~Processor() {
+        vfdf_free(st);
+        if (rnn) rnnoise_destroy(rnn);
+    }
     Processor(const Processor&) = delete;
 
     // mode: 0 = untouched, 1 = standard, 2 = voice only. pcm is interleaved.
@@ -81,7 +113,9 @@ public:
     // same, on floats in the int16 range (keeps the precision of 24-bit input)
     void process(float* pcm, int samples, int mode) {
         if (mode == 0) { dirty = true; return; }
-        if (dirty) reset();
+        int wanted = engineSource ? engineSource() : 0;
+        if (dirty || wanted != engine) reset();
+        engine = wanted;
         int frames = samples / channels;
         std::vector<float> mono(frames);
         for (int i = 0; i < frames; i++) {

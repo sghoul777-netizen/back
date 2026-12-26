@@ -68,6 +68,13 @@ int currentMode() {
     return m < 0 || m > 2 ? 0 : m;
 }
 
+int currentEngine() {
+    char v[PROP_VALUE_MAX] = {};
+    __system_property_get("persist.vendor.audio.voicefocus.nn", v);
+    int m = atoi(v);
+    return m < 0 || m > 2 ? 0 : m;
+}
+
 class VoiceFocus : public BnEffect {
     std::mutex mutex;
     State state = State::INIT;
@@ -158,6 +165,7 @@ public:
         if (!statusQ->valid() || !configure(c)) return fail(EX_ILLEGAL_ARGUMENT);
         describe(r);
         capture::modeSource = currentMode;
+        Processor::engineSource = currentEngine;
         capture::install();
         state = State::IDLE;
         quit = false;

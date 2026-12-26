@@ -51,7 +51,8 @@ inline ssize_t hooked(void* handle, PalBuffer* b) {
             lastSkipped = b->size;
             return got;
         }
-        LOGI("capture: processing %zu-byte buffers, rate=%d ch=%d bits=%d mode=%d", b->size, match->rate, channels, width * 8, mode);
+        LOGI("capture: processing %zu-byte buffers, rate=%d ch=%d bits=%d mode=%d nn=%d", b->size, match->rate, channels, width * 8, mode,
+             Processor::engineSource ? Processor::engineSource() : 0);
         Stream s{{}, b->size, width};
         for (int c = 0; c < channels; c++) s.dsp.push_back(std::make_unique<Processor>(match->rate, 1));
         it = streams.insert_or_assign(handle, std::move(s)).first;

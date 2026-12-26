@@ -9,14 +9,20 @@ struct Proto(Option<DfTract>);
 // the model is only touched under the mutex, every user gets its own clone
 unsafe impl Send for Proto {}
 
-static PROTO: Mutex<Proto> = Mutex::new(Proto(None));
+// 0 = DeepFilterNet3, 1 = DeepFilterNet3 low latency
+static PROTO: [Mutex<Proto>; 2] = [Mutex::new(Proto(None)), Mutex::new(Proto(None))];
 static LOAD: Once = Once::new();
 
-fn load() -> Option<DfTract> {
+fn load(kind: usize) -> Option<DfTract> {
+    let model = if kind == 0 {
+        DfParams::default()
+    } else {
+        DfParams::from_bytes(include_bytes!("../models/DeepFilterNet3_ll_onnx.tar.gz")).ok()?
+    };
     let params = RuntimeParams::default_with_ch(1)
         .with_thresholds(-15.0, 35.0, 35.0)
         .with_mask_reduce(ReduceMask::MEAN);
-    DfTract::new(DfParams::default(), &params).ok()
+    DfTract::new(model, &params).ok()
 }
 
 /// Loads the model in the background; safe to call many times.
@@ -24,9 +30,11 @@ fn load() -> Option<DfTract> {
 pub extern "C" fn vfdf_prewarm() {
     LOAD.call_once(|| {
         std::thread::spawn(|| {
-            let model = catch_unwind(load).ok().flatten();
-            if let Ok(mut p) = PROTO.lock() {
-                p.0 = model;
+            for (kind, slot) in PROTO.iter().enumerate() {
+                let model = catch_unwind(|| load(kind)).ok().flatten();
+                if let Ok(mut p) = slot.lock() {
+                    p.0 = model;
+                }
             }
         });
     });
@@ -34,9 +42,9 @@ pub extern "C" fn vfdf_prewarm() {
 
 /// A fresh denoiser, or null while the model is still loading. Never blocks.
 #[no_mangle]
-pub extern "C" fn vfdf_new() -> *mut DfTract {
+pub extern "C" fn vfdf_new(kind: i32) -> *mut DfTract {
     vfdf_prewarm();
-    catch_unwind(|| match PROTO.try_lock() {
+    catch_unwind(|| match PROTO[usize::from(kind == 1)].try_lock() {
         Ok(p) => p.0.as_ref().map_or(null_mut(), |m| Box::into_raw(Box::new(m.clone()))),
         Err(_) => null_mut(),
     })

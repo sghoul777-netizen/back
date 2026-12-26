@@ -18,8 +18,15 @@ jobs:
           key: df-${{ hashFiles('native/df/Cargo.toml') }}
       - name: Noise model (host test)
         run: |
+          mkdir -p native/df/models rn
+          curl -fsSL -o native/df/models/DeepFilterNet3_ll_onnx.tar.gz \
+            https://raw.githubusercontent.com/Rikorose/DeepFilterNet/7b14b895fe7fc42cab72b4a4c1e49c982bd6404b/models/DeepFilterNet3_ll_onnx.tar.gz
+          curl -fsSL https://github.com/xiph/rnnoise/releases/download/v0.2/rnnoise-0.2.tar.gz | tar xz -C rn
           cargo build --release --manifest-path native/df/Cargo.toml
-          g++ -std=c++17 -O2 -Inative test/test.cpp native/df/target/release/libvfdf.a -o dftest -lpthread -ldl -lm
+          S=rn/rnnoise-0.2/src
+          (cd rn && for f in denoise rnn pitch kiss_fft celt_lpc nnet nnet_default parse_lpcnet_weights rnnoise_data rnnoise_tables; do
+            gcc -O2 -c -Irnnoise-0.2/include -Irnnoise-0.2/src rnnoise-0.2/src/$f.c -o $f.o; done)
+          g++ -std=c++17 -O2 -Inative -Irn/rnnoise-0.2/include test/test.cpp rn/*.o native/df/target/release/libvfdf.a -o dftest -lpthread -ldl -lm
           ./dftest
       - name: Effect library
         run: |
@@ -28,6 +35,7 @@ jobs:
           [ -d $NDK ] || yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;27.2.12479018" >/dev/null
           rustup target add aarch64-linux-android
           BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$BIN/aarch64-linux-android34-clang \
           CC_aarch64_linux_android=$BIN/aarch64-linux-android34-clang AR_aarch64_linux_android=$BIN/llvm-ar \
             cargo build --release --target aarch64-linux-android --manifest-path native/df/Cargo.toml
           cmake -S native -B out -DDF_LIB=$PWD/native/df/target/aarch64-linux-android/release/libvfdf.a -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
