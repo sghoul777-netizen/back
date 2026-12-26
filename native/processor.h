@@ -75,6 +75,14 @@ public:
 
     // mode: 0 = untouched, 1 = standard, 2 = voice only. pcm is interleaved.
     void process(int16_t* pcm, int samples, int mode) {
+        std::vector<float> f(pcm, pcm + samples);
+        process(f.data(), samples, mode);
+        if (mode != 0)
+            for (int i = 0; i < samples; i++) pcm[i] = int16_t(f[i]);
+    }
+
+    // same, on floats in the int16 range (keeps the precision of 24-bit input)
+    void process(float* pcm, int samples, int mode) {
         if (mode == 0) { dirty = true; return; }
         if (dirty) reset();
         int frames = samples / channels;
@@ -92,7 +100,7 @@ public:
         for (int i = 0; i < frames; i++) {
             float v = 0;
             if (!out.empty()) { v = out.front(); out.pop_front(); }
-            int16_t s = int16_t(std::max(-32768.f, std::min(32767.f, v)));
+            float s = std::max(-32768.f, std::min(32767.f, v));
             for (int c = 0; c < channels; c++) pcm[i * channels + c] = s;
         }
     }

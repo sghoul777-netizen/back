@@ -1,6 +1,6 @@
 id=voicefocus
 name=VoiceFocus
-version=0.3
-versionCode=3
+version=0.4
+versionCode=4
 author=VoiceFocus
 description=Шумоподавление микрофона системным эффектом (без хуков приложений)
