@@ -1,7 +1,7 @@
-name: Build APK
+name: Build module
 on: [push, workflow_dispatch]
 jobs:
-  apk:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -9,8 +9,24 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - run: gradle :app:assembleDebug --no-daemon
+      - name: Effect library
+        run: |
+          native/gen_aidl.sh aidl-gen
+          NDK=$ANDROID_HOME/ndk/27.2.12479018
+          [ -d $NDK ] || yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;27.2.12479018" >/dev/null
+          cmake -S native -B out -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-34 -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release -DAIDL_GEN=$PWD/aidl-gen
+          cmake --build out -j4
+          $NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D out/libvoicefocusaidl.so | grep -E " (createEffect|queryEffect|destroyEffect)$| U AIBinder_mark| w AIBinder_mark"
+          $NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d out/libvoicefocusaidl.so | grep NEEDED
+      - name: App
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Package
+        run: |
+          mkdir dist
+          cp out/libvoicefocusaidl.so module/
+          (cd module && zip -r ../dist/VoiceFocus-module.zip .)
+          cp app/build/outputs/apk/debug/app-debug.apk dist/VoiceFocus.apk
       - uses: actions/upload-artifact@v4
-        with:
-          name: VoiceFocus-apk
-          path: app/build/outputs/apk/debug/*.apk
+        with: { name: VoiceFocus, path: dist }

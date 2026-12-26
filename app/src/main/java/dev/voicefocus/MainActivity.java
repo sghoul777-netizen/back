@@ -11,6 +11,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
+    private TextView status;
+    private String lastStatus = "";
     private static final int BG = 0xFF0F1115, CARD = 0xFF1A1D24, ACCENT = 0xFF4A90D9,
             MUTED = 0xFF9AA0AA, WARN = 0xFFE0A84A;
     private static final String[] HINTS = {
@@ -39,10 +41,9 @@ public class MainActivity extends Activity {
         box.addView(text("VoiceFocus", 32, Color.WHITE, true));
         box.addView(text("Режим микрофона", 15, MUTED, false));
 
-        boolean active = Config.shared(this) != null;
-        TextView status = text(active ? "● Модуль включён в LSPosed" : "● Модуль не включён в LSPosed",
-                14, active ? ACCENT : WARN, false);
+        status = text("", 14, MUTED, false);
         status.setPadding(0, dp(20), 0, dp(8));
+        status.setText(lastStatus);
         box.addView(status);
 
         int current = Config.prefs(this).getInt(Config.KEY, 0);
@@ -75,8 +76,11 @@ public class MainActivity extends Activity {
         lp.topMargin = dp(12);
         card.setLayoutParams(lp);
         card.setOnClickListener(v -> {
-            Config.prefs(this).edit().putInt(Config.KEY, mode).commit();
-            render();
+            Config.set(this, mode, ok -> {
+                lastStatus = ok ? "● Режим применён"
+                        : "● Нет рута: выдай его VoiceFocus в KernelSU Next";
+                render();
+            });
         });
         return card;
     }
