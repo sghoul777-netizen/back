@@ -114,7 +114,9 @@ class VoiceFocus : public BnEffect {
             if (!n || !inQ->read(buf.data(), n)) continue;
             if (tick-- <= 0) {
                 tick = 20;
-                mode = currentMode();
+                int next = currentMode();
+                if (next != mode) LOGI("mode=%d", next);
+                mode = next;
             }
             if (mode != 0) {
                 for (size_t i = 0; i < n; i++)

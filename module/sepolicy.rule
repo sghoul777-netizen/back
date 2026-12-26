@@ -1,0 +1,2 @@
+allow hal_audio_default vendor_audio_prop file { read getattr open map }
+allow hal_audio_default vendor_default_prop file { read getattr open map }
