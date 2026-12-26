@@ -17,8 +17,8 @@ public class MainActivity extends Activity {
             MUTED = 0xFF9AA0AA, WARN = 0xFFE0A84A;
     private static final String[] HINTS = {
             "Звук как есть, без обработки",
-            "Приглушает шум, немного фона остаётся",
-            "Почти полностью глушит паузы между фразами"};
+            "Убирает шум, оставляя немного фона для естественности",
+            "Только голос: убирает шум, пока вы говорите и в паузах"};
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
