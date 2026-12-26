@@ -20,6 +20,8 @@ jobs:
           cmake --build out -j4
           $NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D out/libvoicefocusaidl.so | grep -E " (createEffect|queryEffect|destroyEffect)$| U AIBinder_mark| w AIBinder_mark"
           $NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d out/libvoicefocusaidl.so | grep NEEDED
+          echo CHECK; grep -rh -B1 -A1 "markVintf" aidl-gen/src/android/hardware/audio/effect/IEffect.cpp || echo CHECK-nocall
+          $NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf --dyn-syms -W out/libvoicefocusaidl.so | grep -E "Stability|UND AIBinder" || echo CHECK-nosym
       - name: App
         run: gradle :app:assembleDebug --no-daemon
       - name: Package
