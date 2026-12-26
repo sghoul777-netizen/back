@@ -4,13 +4,13 @@ set -euo pipefail
 OUT=$(realpath -m "$1"); W=$(mktemp -d)
 fetch() { git clone -q --depth 1 --filter=blob:none --sparse -b "$2" "$1" "$3"; git -C "$3" sparse-checkout set "${@:4}"; }
 fetch https://github.com/LineageOS/android_hardware_interfaces lineage-24.0 "$W/hi" audio/aidl common/aidl common/fmq/aidl media
-fetch https://android.googlesource.com/platform/system/hardware/interfaces main "$W/shi" media
+fetch https://android.googlesource.com/platform/system/hardware/interfaces android-latest-release "$W/shi" media
 AIDL=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aidl
 PKGS="android.hardware.audio.effect:4 android.hardware.audio.common:5 android.hardware.common:2
  android.hardware.common.fmq:1 android.media.audio.common.types:5 android.media.audio.eraser.types:2"
 dir_of() {
   d=$(find "$W" -type d -path "*aidl_api/${1%:*}/${1#*:}" | head -1)
-  [ -n "$d" ] || { echo "missing interface $1" >&2; exit 1; }
+  [ -n "$d" ] || { echo "error: missing interface $1; have:" >&2; find "$W" -path "*aidl_api/android.media*" -maxdepth 7 >&2; exit 1; }
   echo "$d"
 }
 INC=()
