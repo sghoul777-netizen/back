@@ -2,6 +2,7 @@
 // Only active while a VoiceFocus effect (attached to mic sources only) is running.
 #pragma once
 #include <sys/types.h>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,7 @@ inline int (*modeSource)() = nullptr;
 inline size_t lastSkipped = 0;
 inline int places = 0;
 inline long reads = 0, processed = 0;
+inline double spentMs = 0;
 
 inline ssize_t hooked(void* handle, PalBuffer* b) {
     ssize_t got = original(handle, b);
@@ -55,6 +57,7 @@ inline ssize_t hooked(void* handle, PalBuffer* b) {
         it = streams.insert_or_assign(handle, std::move(s)).first;
     }
     Stream& s = it->second;
+    const auto begin = std::chrono::steady_clock::now();
     const int channels = int(s.dsp.size());
     const int frames = int(got) / (s.width * channels);
     std::vector<float> mono(frames);
@@ -75,6 +78,7 @@ inline ssize_t hooked(void* handle, PalBuffer* b) {
         }
     }
     processed++;
+    spentMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
     return got;
 }
 
@@ -89,12 +93,13 @@ inline void start(const void* effect, Config c) {
     std::lock_guard<std::mutex> lock(mutex);
     active[effect] = c;
     reads = processed = 0;
+    spentMs = 0;
     lastSkipped = 0;
     LOGI("capture: hooked pal_stream_read in %d place(s)", places);
 }
 inline void stop(const void* effect) {
     std::lock_guard<std::mutex> lock(mutex);
-    if (active.erase(effect)) LOGI("capture: session end, %ld reads, %ld processed", reads, processed);
+    if (active.erase(effect)) LOGI("capture: session end, %ld reads, %ld processed, %.1f ms per block", reads, processed, processed ? spentMs / processed : 0.0);
     if (active.empty()) streams.clear();
 }
 

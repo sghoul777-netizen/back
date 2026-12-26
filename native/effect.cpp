@@ -233,6 +233,7 @@ EXPORT binder_exception_t createEffect(const AudioUuid* impl, std::shared_ptr<IE
     return EX_NONE;
 }
 EXPORT binder_exception_t queryEffect(const AudioUuid* impl, Descriptor* out) {
+    vfdf_prewarm();  // the model is ready long before the first recording
     if (!impl || *impl != kImpl || !out) return EX_ILLEGAL_ARGUMENT;
     *out = makeDescriptor();
     return EX_NONE;

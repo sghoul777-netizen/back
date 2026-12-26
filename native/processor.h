@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <vector>
-#include "rnnoise.h"
+#include "vfdf.h"
 
 struct Resampler {
     double step, pos = 0;
@@ -25,40 +25,38 @@ struct Resampler {
 };
 
 class Processor {
-    static constexpr int FRAME = 480;       // 10 ms at 48 kHz
-    static constexpr int RNN_DELAY = 960;   // measured delay of rnnoise 0.2
-    int rate, channels, hang = 0;
-    float gain = 1;
+    static constexpr int FRAME = 480;  // 10 ms at 48 kHz
+    int rate, channels, applied = -1;
     bool dirty = false;
-    DenoiseState* st;
+    void* st = nullptr;  // DeepFilterNet state, null while the model is loading
     Resampler up, down;
     std::vector<float> in48;
-    std::deque<float> dry, out;
+    std::deque<float> out;
 
     void reset() {
-        rnnoise_init(st, nullptr);
+        vfdf_free(st);  // a fresh clone on the next frame carries no old audio
+        st = nullptr;
+        applied = -1;
         up = Resampler(rate, 48000);
         down = Resampler(48000, rate);
         in48.clear();
-        dry.assign(RNN_DELAY, 0.f);
         out.assign(rate / 100 + 16, 0.f);
-        hang = 0;
-        gain = 1;
         dirty = false;
     }
 
     void frame(const float* x, int mode) {
-        float y[FRAME];
-        float vad = rnnoise_process_frame(st, y, x);
-        if (vad > 0.6f) hang = 30; else if (hang > 0) hang--;
-        float target = (mode == 2 && hang == 0) ? 0.05f : 1.f;
-        for (int i = 0; i < FRAME; i++) {
-            dry.push_back(x[i]);
-            float d = dry.front();
-            dry.pop_front();
-            gain += (target - gain) * (target > gain ? 0.01f : 0.001f);
-            y[i] = mode == 1 ? 0.75f * y[i] + 0.25f * d : y[i] * gain;
+        float y[FRAME], in[FRAME];
+        if (!st) st = vfdf_new();
+        bool done = false;
+        if (st) {
+            if (mode != applied) {  // standard keeps some ambience, voice-only removes all it can
+                vfdf_set(st, mode == 1 ? 18.f : 100.f, mode == 1 ? 0.f : 0.02f);
+                applied = mode;
+            }
+            for (int i = 0; i < FRAME; i++) in[i] = x[i] / 32768.f;
+            done = vfdf_process(st, in, y) != 0;
         }
+        for (int i = 0; i < FRAME; i++) y[i] = done ? y[i] * 32768.f : x[i];
         if (rate == 48000) out.insert(out.end(), y, y + FRAME);
         else {
             std::vector<float> r;
@@ -68,9 +66,8 @@ class Processor {
     }
 
 public:
-    Processor(int r, int c) : rate(r), channels(c < 1 ? 1 : c), st(rnnoise_create(nullptr)),
-                              up(r, 48000), down(48000, r) { reset(); }
-    ~Processor() { rnnoise_destroy(st); }
+    Processor(int r, int c) : rate(r), channels(c < 1 ? 1 : c), up(r, 48000), down(48000, r) { reset(); }
+    ~Processor() { vfdf_free(st); }
     Processor(const Processor&) = delete;
 
     // mode: 0 = untouched, 1 = standard, 2 = voice only. pcm is interleaved.

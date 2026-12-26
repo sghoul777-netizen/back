@@ -9,12 +9,28 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/df/target
+          key: df-${{ hashFiles('native/df/Cargo.toml') }}
+      - name: Noise model (host test)
+        run: |
+          cargo build --release --manifest-path native/df/Cargo.toml
+          g++ -std=c++17 -O2 -Inative test/test.cpp native/df/target/release/libvfdf.a -o dftest -lpthread -ldl -lm
+          ./dftest
       - name: Effect library
         run: |
           native/gen_aidl.sh aidl-gen
           NDK=$ANDROID_HOME/ndk/27.2.12479018
           [ -d $NDK ] || yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;27.2.12479018" >/dev/null
-          cmake -S native -B out -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
+          rustup target add aarch64-linux-android
+          BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+          CC_aarch64_linux_android=$BIN/aarch64-linux-android34-clang AR_aarch64_linux_android=$BIN/llvm-ar \
+            cargo build --release --target aarch64-linux-android --manifest-path native/df/Cargo.toml
+          cmake -S native -B out -DDF_LIB=$PWD/native/df/target/aarch64-linux-android/release/libvfdf.a -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-34 -DANDROID_STL=c++_static \
             -DCMAKE_BUILD_TYPE=Release -DAIDL_GEN=$PWD/aidl-gen
           cmake --build out -j4
